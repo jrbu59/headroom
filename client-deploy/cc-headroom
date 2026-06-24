@@ -1,0 +1,38 @@
+#!/usr/bin/env bash
+# cc-headroom — 通过本地 headroom 代理启动 Claude Code。
+# 不修改 ~/.claude/settings.json，通过环境变量覆盖路由（token 仍由 claude 自己从 settings 读）。
+#
+# 用法:
+#   cc-headroom                 # 交互模式
+#   cc-headroom -p "任务..."    # headless 模式
+#   cc-headroom --resume <id>   # 恢复会话
+#
+# 环境变量:
+#   HEADROOM_URL                # 代理地址（默认 http://127.0.0.1:8787）
+
+set -euo pipefail
+
+# 本地子命令，不需要代理在线
+case "${1:-}" in
+  update|upgrade|install|migrate|mcp|doctor|--version|-v|-h|--help)
+    exec claude "$@"
+    ;;
+esac
+
+HEADROOM_URL="${HEADROOM_URL:-http://127.0.0.1:8787}"
+
+if ! curl -fsS -m 2 "$HEADROOM_URL/readyz" >/dev/null 2>&1; then
+  SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" && pwd)"
+  echo "✗ headroom 代理不可达: $HEADROOM_URL" >&2
+  echo "  前台:   bash $SCRIPT_DIR/headroom-launch.sh" >&2
+  echo "  后台:   nohup $SCRIPT_DIR/headroom-launch.sh > /tmp/headroom-proxy.log 2>&1 &" >&2
+  echo "  自启:   见 $SCRIPT_DIR/README.md 的 launchd 步骤" >&2
+  echo "  绕过:   直接运行 'claude' 跳过代理" >&2
+  exit 1
+fi
+
+# 代理在线。只覆盖 base_url 指向本地代理；token 由 claude 自己从 settings.json 读，
+# 不在这里触碰敏感配置，保持对 ~/.claude/settings.json 零写入。
+export ANTHROPIC_BASE_URL="$HEADROOM_URL"
+export ENABLE_TOOL_SEARCH="${ENABLE_TOOL_SEARCH:-true}"
+exec claude "$@"
